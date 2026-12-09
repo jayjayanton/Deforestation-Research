@@ -65,13 +65,18 @@ complete <- complete.cases(df[, needed, drop = FALSE])
 message("Excluding ", sum(!complete), " rows with missing target/predictor values")
 df <- df[complete, , drop = FALSE]
 if (nrow(df) < 30) stop("At least 30 complete records are required")
-if (min(table(df[[target]])) < 5) stop("At least five observations per class are required")
+class_counts <- tabulate(as.integer(df[[target]]) + 1L, nbins = 2L)
+if (any(class_counts < 5L)) stop("At least five complete observations per class are required")
 
 formula_full <- reformulate(predictors, response = target)
 formula_naive <- reformulate("Elevation", response = target)
 fit_safe <- function(formula, data) {
-  suppressWarnings(glm(formula, data = data, family = binomial(),
-                       control = glm.control(maxit = 100)))
+  fitted <- suppressWarnings(glm(formula, data = data, family = binomial(),
+                                  control = glm.control(maxit = 100)))
+  # step() evaluates the saved call in its caller when it refits a reduced model.
+  fitted$call$data <- substitute(data)
+  fitted$call$formula <- substitute(formula)
+  fitted
 }
 full <- fit_safe(formula_full, df)
 stepwise <- suppressWarnings(step(full, direction = "both", trace = 0))
@@ -140,7 +145,7 @@ if (!is.null(lat_col) && "Longitude" %in% names(df)) {
     lat0 <- mean(coords[[lat_col]])
     xy <- cbind(coords$Longitude * 111.32 * cos(lat0 * pi / 180),
                 coords[[lat_col]] * 111.32)
-    n_folds <- min(5L, nrow(df) %/% 20L)
+    n_folds <- min(5L, nrow(df) %/% 20L, nrow(unique(xy)))
     if (n_folds >= 2L) {
       clusters <- kmeans(xy, centers = n_folds, nstart = 20)$cluster
       spatial_rows <- list()
